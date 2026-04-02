@@ -38,12 +38,13 @@ logger = logging.getLogger(__name__)
 
 @dataclass
 class Provider:
-    name: str                        # e.g. "openai", "gemini", "ollama"
+    name: str                        # e.g. "openai", "gemini", "ollama", "github-models"
     ping_url: str                    # URL used to check health
     api_key_env: str                 # env var name for API key
     cost_per_1k_tokens: float        # estimated cost USD per 1k tokens
     big_model: str                   # model for sonnet/large requests
     small_model: str                 # model for haiku/small requests
+    base_url: str = ""               # OpenAI-compatible chat completions base URL
     latency_ms: float = 9999.0       # updated by benchmark
     healthy: bool = True             # updated by health checks
     request_count: int = 0           # total requests routed here
@@ -99,6 +100,7 @@ def build_default_providers() -> list[Provider]:
             name="openai",
             ping_url="https://api.openai.com/v1/models",
             api_key_env="OPENAI_API_KEY",
+            base_url="https://api.openai.com/v1",
             cost_per_1k_tokens=0.002,
             big_model=big if "gpt" in big else "gpt-4.1",
             small_model=small if "gpt" in small else "gpt-4.1-mini",
@@ -107,14 +109,31 @@ def build_default_providers() -> list[Provider]:
             name="gemini",
             ping_url="https://generativelanguage.googleapis.com/v1/models",
             api_key_env="GEMINI_API_KEY",
+            base_url="https://generativelanguage.googleapis.com/v1beta/openai",
             cost_per_1k_tokens=0.0005,
             big_model=big if "gemini" in big else "gemini-2.5-pro",
             small_model=small if "gemini" in small else "gemini-2.0-flash",
+        ),
+        # GitHub Models — OpenAI-compatible endpoint, free for Copilot Pro subscribers.
+        # Set GITHUB_TOKEN to a Personal Access Token (classic or fine-grained) with
+        # the "models:read" scope, OR the token from your Copilot Pro subscription.
+        # Available models: gpt-4o, gpt-4o-mini, Meta-Llama-3.1-405B-Instruct,
+        #   Mistral-Large-2411, Cohere-command-r-plus-08-2024, and more.
+        # Endpoint: https://models.inference.ai.azure.com
+        Provider(
+            name="github-models",
+            ping_url="https://models.inference.ai.azure.com/models",
+            api_key_env="GITHUB_TOKEN",
+            base_url="https://models.inference.ai.azure.com",
+            cost_per_1k_tokens=0.0,  # free for Copilot Pro
+            big_model=os.getenv("GITHUB_BIG_MODEL", "gpt-4o"),
+            small_model=os.getenv("GITHUB_SMALL_MODEL", "gpt-4o-mini"),
         ),
         Provider(
             name="ollama",
             ping_url=f"{ollama_url}/api/tags",
             api_key_env="",
+            base_url=f"{ollama_url}/v1",
             cost_per_1k_tokens=0.0,   # free — local
             big_model=big if "gemini" not in big and "gpt" not in big else "llama3:8b",
             small_model=small if "gemini" not in small and "gpt" not in small else "llama3:8b",
@@ -291,6 +310,7 @@ class SmartRouter:
             "provider": provider.name,
             "model": model,
             "api_key": provider.api_key or "none",
+            "base_url": provider.base_url,
             "provider_object": provider,
         }
 
